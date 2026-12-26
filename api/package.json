@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
-    "test": "prisma generate && prisma migrate deploy && node --test"
+    "test": "prisma generate && node --test"
   },
   "dependencies": {
     "@prisma/adapter-pg": "7.10.1",

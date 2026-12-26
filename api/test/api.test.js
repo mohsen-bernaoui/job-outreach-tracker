@@ -1,5 +1,7 @@
-// Needs PostgreSQL with the migrations applied: DATABASE_URL, or the local outreach_test database.
+// Needs PostgreSQL: DATABASE_URL, or the local outreach_test database. Its tables are emptied.
 const test = require("node:test");
+const path = require("node:path");
+const { execSync } = require("node:child_process");
 const assert = require("node:assert/strict");
 
 process.env.JWT_SECRET = "test-secret";
@@ -53,6 +55,8 @@ async function campaign(cookie, count, tag) {
 }
 
 test.before(async () => {
+  // The same database the tests use, so the two can never point at different ones.
+  execSync("npx prisma migrate deploy", { cwd: path.join(__dirname, ".."), stdio: "ignore" });
   await prisma.$executeRawUnsafe("TRUNCATE users CASCADE");
   server = createApp().listen(0);
   base = `http://127.0.0.1:${server.address().port}`;
