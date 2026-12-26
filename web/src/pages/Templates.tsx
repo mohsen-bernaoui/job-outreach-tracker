@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { api, useLoad, type Me, type Template } from "../api";
 import { Page, State, useAction } from "../ui";
 
-const BLANK = { _id: "", name: "", subject: "", body: "" };
+const BLANK = { id: "", name: "", subject: "", body: "" };
 const SAMPLE: Record<string, string> = { company: "Northwind Labs", city: "Tunis", position: "Java developer" };
 
 export default function Templates() {
@@ -18,7 +18,7 @@ export default function Templates() {
   const save = (event: FormEvent) => {
     event.preventDefault();
     void run(async () => {
-      const saved = await api<Template>(current._id ? "PUT" : "POST", current._id ? `/templates/${current._id}` : "/templates", current);
+      const saved = await api<Template>(current.id ? "PUT" : "POST", current.id ? `/templates/${current.id}` : "/templates", current);
       setDraft(saved);
       await templates.reload();
       return "Template saved. Campaigns already created keep the old text.";
@@ -31,7 +31,7 @@ export default function Templates() {
         {templates.data && templates.data.length > 0 && (
           <div className="row tabs">
             {templates.data.map((t) => (
-              <button key={t._id} aria-pressed={current._id === t._id} onClick={() => setDraft(t)}>{t.name}</button>
+              <button key={t.id} aria-pressed={current.id === t.id} onClick={() => setDraft(t)}>{t.name}</button>
             ))}
           </div>
         )}

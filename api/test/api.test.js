@@ -1,12 +1,14 @@
-// Needs MongoDB: MONGO_URI, or mongodb://127.0.0.1:27017/outreach-test.
+// Needs PostgreSQL with the migrations applied: DATABASE_URL, or the local outreach_test database.
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const mongoose = require("mongoose");
 
 process.env.JWT_SECRET = "test-secret";
+process.env.DATABASE_URL ??= "postgresql://postgres:postgres@127.0.0.1:5432/outreach_test";
 const { createApp } = require("../src/app");
 const { tick, recover } = require("../src/sender");
-const { Company, Message } = require("../src/models");
+const { prisma } = require("../src/db");
+
+const companyStatus = async (id) => (await prisma.company.findUnique({ where: { id } })).status;
 
 let server;
 let base;
@@ -42,30 +44,28 @@ const signUp = async (email) =>
 async function campaign(cookie, count, tag) {
   const ids = [];
   for (let i = 0; i < count; i++) {
-    ids.push((await call(cookie, "POST", "/api/companies", { name: `${tag} ${i}`, email: `${tag}${i}@example.com` })).body._id);
+    ids.push((await call(cookie, "POST", "/api/companies", { name: `${tag} ${i}`, email: `${tag}${i}@example.com` })).body.id);
   }
   const template = (await call(cookie, "POST", "/api/templates", { name: "t", subject: "Hi {{company}}", body: "<b>{{company}}</b>" })).body;
-  const created = await call(cookie, "POST", "/api/campaigns", { name: tag, templateId: template._id, companyIds: ids });
-  await call(cookie, "POST", `/api/campaigns/${created.body._id}/start`);
-  return { id: created.body._id, ids, templateId: template._id };
+  const created = await call(cookie, "POST", "/api/campaigns", { name: tag, templateId: template.id, companyIds: ids });
+  await call(cookie, "POST", `/api/campaigns/${created.body.id}/start`);
+  return { id: created.body.id, ids, templateId: template.id };
 }
 
 test.before(async () => {
-  await mongoose.connect(process.env.MONGO_URI ?? "mongodb://127.0.0.1:27017/outreach-test");
-  await mongoose.connection.dropDatabase();
-  await Promise.all(Object.values(mongoose.models).map((model) => model.init()));
+  await prisma.$executeRawUnsafe("TRUNCATE users CASCADE");
   server = createApp().listen(0);
   base = `http://127.0.0.1:${server.address().port}`;
 });
 
 test.after(async () => {
   server.close();
-  await mongoose.disconnect();
+  await prisma.$disconnect();
 });
 
 test.beforeEach(async () => {
   sent.length = 0;
-  await mongoose.connection.collection("campaigns").updateMany({}, { $set: { status: "paused" } });
+  await prisma.campaign.updateMany({ data: { status: "paused" } });
 });
 
 test("accounts: short passwords, duplicates and wrong passwords are refused", async () => {
@@ -83,10 +83,10 @@ test("one account never sees or touches another's records", async () => {
   const other = await signUp("other@example.com");
   const company = (await call(mine, "POST", "/api/companies", { name: "Private", email: "p@example.com" })).body;
   assert.deepEqual((await call(other, "GET", "/api/companies")).body, []);
-  assert.equal((await call(other, "DELETE", `/api/companies/${company._id}`)).status, 404);
-  assert.equal((await call(other, "PATCH", `/api/companies/${company._id}`, { status: "replied" })).status, 404);
+  assert.equal((await call(other, "DELETE", `/api/companies/${company.id}`)).status, 404);
+  assert.equal((await call(other, "PATCH", `/api/companies/${company.id}`, { status: "replied" })).status, 404);
   const template = (await call(other, "POST", "/api/templates", { name: "t", subject: "s", body: "b" })).body;
-  const stolen = await call(other, "POST", "/api/campaigns", { name: "x", templateId: template._id, companyIds: [company._id] });
+  const stolen = await call(other, "POST", "/api/campaigns", { name: "x", templateId: template.id, companyIds: [company.id] });
   assert.equal(stolen.status, 400);
 });
 
@@ -102,6 +102,10 @@ test("only a real PDF is accepted as the resume", async () => {
   assert.equal((await call(cookie, "PUT", "/api/me/resume", file("<html>", "cv.pdf"))).status, 400);
   assert.equal((await call(cookie, "PUT", "/api/me/resume", file("x".repeat(3e6), "cv.pdf"))).status, 400);
   assert.equal((await call(cookie, "PUT", "/api/me/resume", file("%PDF-1.4 sample", "cv.pdf"))).status, 204);
+  assert.equal((await call(cookie, "GET", "/api/me")).body.resume, "cv.pdf");
+  await campaign(cookie, 1, "attach");
+  await tick(transport, "http://x.test");
+  assert.equal(sent[0].attachments[0].content.toString(), "%PDF-1.4 sample");
 });
 
 test("the daily limit holds", async () => {
@@ -110,6 +114,24 @@ test("the daily limit holds", async () => {
   await campaign(cookie, 4, "limit");
   for (let i = 0; i < 4; i++) await tick(transport, "http://x.test");
   assert.equal(sent.length, 2);
+});
+
+test("the daily limit holds when several senders run at once", async () => {
+  const cookie = await signUp("parallel@example.com");
+  await call(cookie, "PATCH", "/api/me", { dailyLimit: 2 });
+  await campaign(cookie, 6, "parallel");
+  await Promise.all(Array.from({ length: 8 }, () => tick(transport, "http://x.test")));
+  assert.equal(sent.length, 2);
+});
+
+test("a campaign with no one new to contact is not saved", async () => {
+  const cookie = await signUp("empty@example.com");
+  const { ids, templateId } = await campaign(cookie, 1, "empty");
+  const before = (await call(cookie, "GET", "/api/campaigns")).body;
+  const again = await call(cookie, "POST", "/api/campaigns", { name: "again", templateId, companyIds: ids });
+  assert.equal(again.status, 400);
+  assert.deepEqual((await call(cookie, "GET", "/api/campaigns")).body, before);
+  assert.equal(before[0].total, 1);
 });
 
 test("nobody gets the same message twice", async () => {
@@ -133,12 +155,12 @@ test("names are filled in and escaped; opening and opting out are recorded", asy
 
   const token = /unsubscribe\/([\w-]+)/.exec(mail.text)[1];
   await call(null, "GET", `/api/t/open/${token}`);
-  assert.equal((await Company.findById(ids[0])).status, "opened");
+  assert.equal(await companyStatus(ids[0]), "opened");
   // Following the link alone changes nothing; the button does.
   await call(null, "GET", `/api/t/unsubscribe/${token}`);
-  assert.equal((await Company.findById(ids[0])).status, "opened");
+  assert.equal(await companyStatus(ids[0]), "opened");
   await call(null, "POST", `/api/t/unsubscribe/${token}`);
-  assert.equal((await Company.findById(ids[0])).status, "opted_out");
+  assert.equal(await companyStatus(ids[0]), "opted_out");
   assert.equal((await call(cookie, "PATCH", `/api/companies/${ids[0]}`, { status: "replied" })).status, 404);
 });
 
@@ -146,7 +168,7 @@ test("a failing address is tried three times, then reported", async () => {
   const cookie = await signUp("fail@example.com");
   const { id } = await campaign(cookie, 1, "fail");
   for (let i = 0; i < 5; i++) await tick(broken, "http://x.test");
-  const message = await Message.findOne({ campaign: id });
+  const message = await prisma.message.findFirst({ where: { campaignId: id } });
   assert.equal(message.status, "failed");
   assert.equal(message.attempts, 3);
 });
@@ -154,7 +176,7 @@ test("a failing address is tried three times, then reported", async () => {
 test("a message interrupted mid-send is not sent again by itself", async () => {
   const cookie = await signUp("crash@example.com");
   const { id } = await campaign(cookie, 1, "crash");
-  await Message.updateMany({ campaign: id }, { status: "sending" });
+  await prisma.message.updateMany({ where: { campaignId: id }, data: { status: "sending" } });
   await recover();
   await tick(transport, "http://x.test");
   assert.equal(sent.length, 0);

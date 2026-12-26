@@ -24,7 +24,7 @@ function buildMessage({ campaign, company, user, message, publicUrl }) {
       `<p style="font-family:sans-serif;font-size:12px"><a href="${optOut}">Do not contact me again</a></p>` +
       `<img src="${publicUrl}/api/t/open/${message.token}" width="1" height="1" alt="">`,
     headers: { "List-Unsubscribe": `<${optOut}>` },
-    attachments: user.resume?.data ? [{ filename: user.resume.filename, content: Buffer.from(user.resume.data) }] : [],
+    attachments: user.resumeData ? [{ filename: user.resumeFilename, content: Buffer.from(user.resumeData) }] : [],
   };
 }
 

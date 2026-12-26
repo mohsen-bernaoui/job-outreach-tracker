@@ -1,0 +1,118 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum CompanyStatus {
+  new
+  queued
+  sent
+  opened
+  replied
+  opted_out
+}
+
+enum CampaignStatus {
+  paused
+  running
+  done
+}
+
+enum MessageStatus {
+  queued
+  sending
+  sent
+  failed
+  cancelled
+}
+
+model User {
+  id             String     @id @default(uuid()) @db.Uuid
+  email          String     @unique @db.VarChar(254)
+  passwordHash   String     @map("password_hash")
+  senderName     String     @default("") @map("sender_name") @db.VarChar(80)
+  dailyLimit     Int        @default(20) @map("daily_limit")
+  resumeFilename String?    @map("resume_filename") @db.VarChar(80)
+  resumeData     Bytes?     @map("resume_data")
+  companies      Company[]
+  templates      Template[]
+  campaigns      Campaign[]
+  messages       Message[]
+
+  @@map("users")
+}
+
+model Company {
+  id         String        @id @default(uuid()) @db.Uuid
+  ownerId    String        @map("owner_id") @db.Uuid
+  owner      User          @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  name       String        @db.VarChar(120)
+  email      String        @db.VarChar(254)
+  city       String        @default("") @db.VarChar(80)
+  position   String        @default("") @db.VarChar(120)
+  status     CompanyStatus @default(new)
+  campaignId String?       @map("campaign_id") @db.Uuid
+  campaign   Campaign?     @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  createdAt  DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  messages   Message[]
+
+  @@unique([ownerId, email])
+  @@index([campaignId])
+  @@map("companies")
+}
+
+model Template {
+  id        String   @id @default(uuid()) @db.Uuid
+  ownerId   String   @map("owner_id") @db.Uuid
+  owner     User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  name      String   @db.VarChar(80)
+  subject   String   @db.VarChar(160)
+  body      String   @db.VarChar(10000)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([ownerId])
+  @@map("templates")
+}
+
+model Campaign {
+  id        String         @id @default(uuid()) @db.Uuid
+  ownerId   String         @map("owner_id") @db.Uuid
+  owner     User           @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  name      String         @db.VarChar(80)
+  // Copied from the template, so later edits never change a campaign already under way.
+  subject   String         @db.VarChar(160)
+  body      String         @db.VarChar(10000)
+  status    CampaignStatus @default(paused)
+  createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  companies Company[]
+  messages  Message[]
+
+  @@index([ownerId])
+  @@map("campaigns")
+}
+
+model Message {
+  id         String        @id @default(uuid()) @db.Uuid
+  ownerId    String        @map("owner_id") @db.Uuid
+  owner      User          @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  campaignId String        @map("campaign_id") @db.Uuid
+  campaign   Campaign      @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  companyId  String        @map("company_id") @db.Uuid
+  company    Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  // Unguessable, because the open pixel and the opt-out link are public.
+  token      String        @unique
+  status     MessageStatus @default(queued)
+  attempts   Int           @default(0)
+  error      String?       @db.VarChar(200)
+  sentAt     DateTime?     @map("sent_at") @db.Timestamptz(3)
+  openedAt   DateTime?     @map("opened_at") @db.Timestamptz(3)
+  createdAt  DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([campaignId, companyId])
+  @@index([ownerId, sentAt])
+  @@index([campaignId, status])
+  @@map("messages")
+}

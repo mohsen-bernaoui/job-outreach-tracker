@@ -15,7 +15,7 @@ export default function Companies() {
   const list = companies.data ?? [];
   const shown = list.filter((c) => `${c.name} ${c.city} ${c.email} ${STATUS_LABEL[c.status]}`.toLowerCase().includes(filter.toLowerCase()));
   const open = shown.filter((c) => c.status === "new");
-  const chosen = selected.filter((id) => list.some((c) => c._id === id && c.status === "new"));
+  const chosen = selected.filter((id) => list.some((c) => c.id === id && c.status === "new"));
 
   const importFile = (file: File) =>
     run(async () => {
@@ -48,7 +48,7 @@ export default function Companies() {
   const mark = (company: Company, status: "replied" | "opted_out") =>
     run(async () => {
       if (status === "opted_out" && !window.confirm(`Never contact ${company.name} again? This cannot be undone.`)) return;
-      await api("PATCH", `/companies/${company._id}`, { status });
+      await api("PATCH", `/companies/${company.id}`, { status });
       await companies.reload();
     });
 
@@ -84,7 +84,7 @@ export default function Companies() {
           <label>
             Template
             <select name="templateId" required>
-              {templates.data?.map((t) => <option key={t._id} value={t._id}>{t.name}</option>)}
+              {templates.data?.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select>
           </label>
           <button className="primary" disabled={!templates.data?.length}>Create campaign</button>
@@ -102,19 +102,19 @@ export default function Companies() {
               <tr>
                 <th>
                   <input type="checkbox" aria-label="Select all not contacted" disabled={!open.length}
-                    checked={open.length > 0 && open.every((c) => chosen.includes(c._id))}
-                    onChange={(e) => setSelected(e.target.checked ? open.map((c) => c._id) : [])} />
+                    checked={open.length > 0 && open.every((c) => chosen.includes(c.id))}
+                    onChange={(e) => setSelected(e.target.checked ? open.map((c) => c.id) : [])} />
                 </th>
                 <th>Company</th><th>City</th><th>Position</th><th>Status</th><th><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody>
               {shown.map((c) => (
-                <tr key={c._id}>
+                <tr key={c.id}>
                   <td>
                     {c.status === "new" && (
-                      <input type="checkbox" aria-label={`Select ${c.name}`} checked={chosen.includes(c._id)}
-                        onChange={(e) => setSelected(e.target.checked ? [...chosen, c._id] : chosen.filter((id) => id !== c._id))} />
+                      <input type="checkbox" aria-label={`Select ${c.name}`} checked={chosen.includes(c.id)}
+                        onChange={(e) => setSelected(e.target.checked ? [...chosen, c.id] : chosen.filter((id) => id !== c.id))} />
                     )}
                   </td>
                   <td><strong>{c.name}</strong><br /><span className="muted">{c.email}</span></td>

@@ -53,10 +53,10 @@ export function useLoad<T>(path: string, everyMs?: number) {
 }
 
 export type Status = "new" | "queued" | "sent" | "opened" | "replied" | "opted_out";
-export type Company = { _id: string; name: string; email: string; city: string; position: string; status: Status };
-export type Template = { _id: string; name: string; subject: string; body: string };
+export type Company = { id: string; name: string; email: string; city: string; position: string; status: Status };
+export type Template = { id: string; name: string; subject: string; body: string };
 export type Campaign = {
-  _id: string;
+  id: string;
   name: string;
   status: "paused" | "running" | "done";
   total: number;

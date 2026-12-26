@@ -7,7 +7,7 @@ export default function Campaigns() {
   const { run, message } = useAction();
   const toggle = (c: Campaign) =>
     run(async () => {
-      await api("POST", `/campaigns/${c._id}/${c.status === "running" ? "pause" : "start"}`);
+      await api("POST", `/campaigns/${c.id}/${c.status === "running" ? "pause" : "start"}`);
       await reload();
     });
 
@@ -17,7 +17,7 @@ export default function Campaigns() {
       <State loading={!data} error={error} empty={data?.length ? undefined : <p className="muted">No campaigns yet. Select companies on the <Link to="/companies">Companies</Link> page.</p>}>
         <ul className="stack">
           {data?.map((c) => (
-            <li key={c._id} className="card">
+            <li key={c.id} className="card">
               <div className="page-head">
                 <div>
                   <h2>{c.name}</h2>

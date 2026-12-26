@@ -1,11 +1,9 @@
-const mongoose = require("mongoose");
 const nodemailer = require("nodemailer");
 const { createApp } = require("./app");
 const { tick, recover } = require("./sender");
 const { seedDemo } = require("./demo");
 
 const {
-  MONGO_URI = "mongodb://127.0.0.1:27017/outreach",
   SMTP_URL = "smtp://127.0.0.1:1025",
   PUBLIC_URL = "http://localhost:4700",
   PORT = 4000,
@@ -17,7 +15,6 @@ const demoEmail = DEMO_PASSWORD ? "demo@outreach.local" : undefined;
 
 async function main() {
   if (!process.env.JWT_SECRET) throw new Error("Set JWT_SECRET");
-  await mongoose.connect(MONGO_URI);
   await recover();
   if (demoEmail) await seedDemo(demoEmail, DEMO_PASSWORD);
 

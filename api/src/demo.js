@@ -1,5 +1,5 @@
 const bcrypt = require("bcryptjs");
-const { User, Company, Template } = require("./models");
+const { prisma } = require("./db");
 
 // Made-up companies on the reserved example domain.
 const COMPANIES = [
@@ -14,24 +14,32 @@ const COMPANIES = [
 ];
 
 async function seedDemo(email, password) {
-  if (await User.exists({ email })) return;
-  const owner = await User.create({ email, senderName: "Demo Applicant", passwordHash: await bcrypt.hash(password, 12) });
-  await Company.insertMany(
-    COMPANIES.map(([name, city, position]) => ({
-      owner: owner._id,
-      name,
-      city,
-      position,
-      email: `jobs@${name.toLowerCase().replace(/[^a-z]+/g, "-")}.example.com`,
-    })),
-  );
-  await Template.create({
-    owner: owner._id,
-    name: "First contact",
-    subject: "{{position}} application: {{sender}}",
-    body:
-      "Hello,\n\nI would like to apply for a {{position}} role at {{company}} in {{city}}. " +
-      "I would be glad to share my resume and talk whenever suits you.\n\n{{sender}}",
+  if (await prisma.user.findUnique({ where: { email } })) return;
+  const passwordHash = await bcrypt.hash(password, 12);
+  // Nested writes run in one transaction: the account never appears half filled.
+  await prisma.user.create({
+    data: {
+      email,
+      senderName: "Demo Applicant",
+      passwordHash,
+      companies: {
+        create: COMPANIES.map(([name, city, position]) => ({
+          name,
+          city,
+          position,
+          email: `jobs@${name.toLowerCase().replace(/[^a-z]+/g, "-")}.example.com`,
+        })),
+      },
+      templates: {
+        create: {
+          name: "First contact",
+          subject: "{{position}} application: {{sender}}",
+          body:
+            "Hello,\n\nI would like to apply for a {{position}} role at {{company}} in {{city}}. " +
+            "I would be glad to share my resume and talk whenever suits you.\n\n{{sender}}",
+        },
+      },
+    },
   });
 }
 

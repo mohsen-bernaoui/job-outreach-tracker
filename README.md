@@ -32,19 +32,36 @@ The demo account and the default secret are for local use only.
 
 | Rule | How |
 | --- | --- |
-| Nobody gets the same message twice | A company leaves "not contacted" once, and each send is claimed with one atomic update |
+| Nobody gets the same message twice | A company leaves "not contacted" once, and each send is claimed with `FOR UPDATE SKIP LOCKED` |
+| The daily limit holds under parallel senders | The owner's row is locked while counting and claiming |
 | An interrupted send is not repeated | It is reported as failed, because it may have gone out |
 | Opting out is final | The link asks for a button press, so mail scanners cannot trigger it |
 | Accounts are separate | Every query is scoped to the signed-in owner |
 
+## Data model
+
+```mermaid
+erDiagram
+    users ||--o{ companies : owns
+    users ||--o{ templates : owns
+    users ||--o{ campaigns : owns
+    campaigns ||--o{ messages : contains
+    companies ||--o{ messages : receives
+    campaigns |o--o{ companies : targets
+```
+
+The schema is in [schema.prisma](api/prisma/schema.prisma) and changes only through
+[SQL migrations](api/prisma/migrations), applied when the API starts. Limits such as the daily send cap are
+also database constraints, so bad rows are refused even if the code is wrong.
+
 ## Stack
 
-Node.js, Express 5, MongoDB, Nodemailer, React 19, TypeScript, Vite, Docker Compose, Playwright, GitHub Actions.
+Node.js, Express 5, PostgreSQL 18, Prisma 7, Nodemailer, React 19, TypeScript, Vite, Docker Compose, Playwright, GitHub Actions.
 
 ## Tests
 
 ```bash
-cd api && npm test      # needs MongoDB on localhost
+cd api && npm test      # needs PostgreSQL: set DATABASE_URL to an empty database
 cd e2e && npm test      # needs the Compose stack running
 ```
 
