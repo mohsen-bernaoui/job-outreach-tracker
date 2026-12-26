@@ -1,0 +1,39 @@
+# Local demo. Nothing leaves your machine: every email is caught by Mailpit.
+services:
+  mongo:
+    image: mongo:7
+    volumes: [data:/data/db]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 5s
+      retries: 20
+
+  mail:
+    image: axllent/mailpit:latest
+    ports: ["127.0.0.1:4725:8025"]
+
+  api:
+    build: ./api
+    environment:
+      MONGO_URI: mongodb://mongo:27017/outreach
+      JWT_SECRET: ${JWT_SECRET:-local-demo-secret-change-me}
+      SMTP_URL: ${SMTP_URL:-smtp://mail:1025}
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:4700}
+      SEND_INTERVAL_SECONDS: ${SEND_INTERVAL_SECONDS:-5}
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-Demo-pass-2026}
+    depends_on:
+      mongo: { condition: service_healthy }
+      mail: { condition: service_started }
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4000/api/health"]
+      interval: 5s
+      retries: 20
+
+  web:
+    build: ./web
+    ports: ["127.0.0.1:4700:8080"]
+    depends_on:
+      api: { condition: service_healthy }
+
+volumes:
+  data:
